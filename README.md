@@ -6,8 +6,15 @@ archive. It also exposes a [WebMCP tool surface](docs/webmcp-tools.md) so a brow
 can create and revise a comic through the page.
 
 Studio is a thin FastAPI application around the deterministic Comic Sol engine. It does
-not contain the engine. It installs the engine as the `comic-sol` wheel and calls it
-through `comic_sol_product.engine`.
+not contain the engine. It installs the engine as the `comic-sol` wheel. The canonical
+project gateway calls it through the declared public integration surface,
+`comic_sol_product.engine_api`.
+
+The compatibility boundary is not yet complete: archive upload/export and generation
+validation still use selected internal engine helpers through the engine's private
+loader. Those imports are confined to Web runtime adapters and remain tied to the exact
+`ENGINE_COMMIT` pin; they are not covered by the public API contract. Removing that
+coupling is a release-blocking compatibility task.
 
 ## Engine pin
 

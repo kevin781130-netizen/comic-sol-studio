@@ -104,7 +104,7 @@ class StudioEngineAPIBindingTests(unittest.TestCase):
 
             self.assertIsInstance(prepared, engine_api.PreparedNormalization)
             self.assertEqual(spec, prepared.spec)
-            self.assertTrue(prepared.clean_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+            self.assertTrue(prepared.clean_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
             self.assertTrue(prepared.record_bytes)
             self.assertFalse((project / "panels").exists())
 

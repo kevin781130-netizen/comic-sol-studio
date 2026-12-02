@@ -18,10 +18,17 @@ jobs:
         include:
           - os: ubuntu-latest
             lock: linux
+            arch: x86_64
+          # macos-latest is Apple Silicon; macos-26-intel adds the Intel lane.
           - os: macos-latest
             lock: macos
+            arch: arm64
+          - os: macos-26-intel
+            lock: macos
+            arch: x86_64
           - os: windows-latest
             lock: windows
+            arch: x86_64
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -45,6 +52,31 @@ jobs:
       uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
       with:
         python-version: "3.11"
+    - name: Assert runner architecture
+      shell: bash
+      env:
+        EXPECTED_ARCH: ${{ matrix.arch }}
+      run: |
+        python - <<'PY'
+        import os
+        import platform
+
+        aliases = {
+            "amd64": "x86_64",
+            "x86_64": "x86_64",
+            "x64": "x86_64",
+            "aarch64": "arm64",
+            "arm64": "arm64",
+        }
+        machine = platform.machine().lower()
+        actual = aliases.get(machine, machine)
+        expected = os.environ["EXPECTED_ARCH"]
+        print(f"Runner architecture: {actual} (expected: {expected})")
+        if actual != expected:
+            raise SystemExit(
+                f"Runner architecture mismatch: expected {expected}, got {actual}"
+            )
+        PY
     - name: Install Web and engine base dependencies from hash locks
       shell: bash
       run: |

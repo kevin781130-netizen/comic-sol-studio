@@ -17,8 +17,11 @@ STUDIO_ENGINE_API_NAMES = frozenset(
     {
         "ARCHIVE_SUFFIX",
         "HandoffResultError",
+        "InputResourceLimitError",
         "MAX_ENCODED_RASTER_BYTES",
+        "MAX_DECODED_PIXELS",
         "MAX_SOURCE_BYTES",
+        "MAX_TOTAL_COMPRESSED_BYTES",
         "MAX_WARNING_CHARS",
         "NormalizationSpec",
         "PreparedNormalization",
@@ -39,6 +42,7 @@ STUDIO_ENGINE_API_NAMES = frozenset(
         "cleanup_owned_directory",
         "compose_project",
         "contained_project_path",
+        "durable_atomic_write",
         "export_handoff_archive",
         "finalize_project",
         "generation_job_sha256",
@@ -54,11 +58,13 @@ STUDIO_ENGINE_API_NAMES = frozenset(
         "letter_project",
         "loads_bounded_json",
         "plan_and_write_repair_plan",
+        "open_path_nofollow",
         "prepare_handoff",
         "prepare_normalization",
         "promote_attempt",
         "publish_page_quality_record",
         "read_contained_bytes",
+        "read_bytes_nofollow",
         "read_contained_json",
         "read_project_manifest",
         "record_stage",
@@ -71,6 +77,7 @@ STUDIO_ENGINE_API_NAMES = frozenset(
         "validate_character_quality_provenance",
         "validate_defect_regions",
         "validate_generation_receipt",
+        "validate_handoff_manifest",
         "validate_handoff_raster",
         "validate_identity_pack",
         "validate_narrative",
@@ -95,6 +102,19 @@ class StudioEngineAPIBindingTests(unittest.TestCase):
         source = inspect.getsource(engine_gateway)
         self.assertNotIn("comic_sol_product.cli", source)
         self.assertNotIn("_load_engine_module", source)
+
+    def test_runtime_adapters_use_only_the_public_engine_api(self):
+        root = Path(__file__).resolve().parents[1]
+        adapters = (
+            "comic_sol_web/api/projects.py",
+            "comic_sol_web/generation/providers/http.py",
+            "comic_sol_web/generation/service.py",
+        )
+        for relative in adapters:
+            with self.subTest(adapter=relative):
+                source = (root / relative).read_text(encoding="utf-8")
+                self.assertNotIn("comic_sol_product.cli", source)
+                self.assertNotIn("_load_engine_module", source)
 
     def test_normalization_uses_the_public_preflight_contract(self):
         with tempfile.TemporaryDirectory() as temporary:

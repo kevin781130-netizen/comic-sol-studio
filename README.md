@@ -12,12 +12,14 @@ project gateway calls it through the declared public integration surface,
 
 The three production Web runtime adapters for archive upload/export, HTTP raster
 handling, and generation validation now consume the declared `engine_api` surface; they
-no longer load private Engine modules through `comic_sol_product.cli`. The exact
-`ENGINE_COMMIT` pin remains unchanged until the corresponding public API extension is
-accepted upstream. The test suite still uses a few engine-internal modules for fixture
-construction and low-level contract tests; those test-only dependencies are not shipped
-in the Web wheel. The public API transition remains release-blocked until the pinned
-Engine commit contains the new exports and the isolated wheel test suite passes.
+no longer load private Engine modules through `comic_sol_product.cli`. The
+`ENGINE_COMMIT` currently points to the candidate head of Engine PR #533 so the
+isolated wheel workflow can validate the seven new exports before upstream acceptance.
+After that PR is merged, replace this candidate pin with the resulting upstream merge
+commit. The test suite still uses a few engine-internal modules for fixture construction
+and low-level contract tests; those test-only dependencies are not shipped in the Web
+wheel. The public API transition remains release-blocked until the pinned Engine commit
+contains the new exports and the isolated wheel test suite passes.
 
 ## Engine pin
 

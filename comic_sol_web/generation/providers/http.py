@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 from PIL import Image, UnidentifiedImageError
 
-from comic_sol_product.cli import _load_engine_module
+from comic_sol_product import engine_api
 
 from ..types import ErrorCategory
 from .base import ProviderError
@@ -26,7 +26,7 @@ _FORMAT_MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/
 _MAX_RASTER_PIXELS = 40_000_000
 _MAX_DECODED_RASTER_BYTES = 160 * 1024 * 1024
 _O_BINARY = getattr(os, "O_BINARY", 0)
-_project_io = _load_engine_module("project_io")
+_project_io = engine_api
 
 
 @dataclass(frozen=True)

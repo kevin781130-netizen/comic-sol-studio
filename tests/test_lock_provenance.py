@@ -9,6 +9,7 @@ packages, and every direct pin in `web.in` must appear unchanged in each lock.
 from __future__ import annotations
 
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -64,6 +65,20 @@ class WebLockProvenanceTests(unittest.TestCase):
             for name, version in direct.items():
                 with self.subTest(platform=platform, package=name):
                     self.assertEqual(version, pins.get(name))
+
+    def test_studio_build_backend_pin_is_hash_locked(self):
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        build_requirements = project["build-system"]["requires"]
+        backend_pins = {
+            pin[0]: pin[1]
+            for requirement in build_requirements
+            if (pin := pinned_requirement(requirement)) is not None
+        }
+        self.assertIsNotNone(backend_pins.get("setuptools"))
+        self.assertEqual(
+            backend_pins.get("setuptools"),
+            body_pins(REQUIREMENTS / "web.in").get("setuptools"),
+        )
 
     def test_web_locks_differ_only_by_documented_windows_marker(self):
         reference = body_pins(self.lock("linux"))

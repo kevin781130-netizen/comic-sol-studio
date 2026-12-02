@@ -125,8 +125,8 @@ class CanonicalWorkflowGatewayTests(GatewayFixture):
         with self.assertRaises(GatewayInputError):
             self.service.finalize(self.alice, composed.project_id, composed.revision)
         with (
-            mock.patch("comic_sol_web.engine_gateway._letter_panels.letter_project") as letter,
-            mock.patch("comic_sol_web.engine_gateway._compose_pages.compose_project") as compose,
+            mock.patch("comic_sol_web.engine_gateway.engine.letter_project") as letter,
+            mock.patch("comic_sol_web.engine_gateway.engine.compose_project") as compose,
         ):
             repeated = self.service.prepare_pages(
                 self.alice, composed.project_id, composed.revision
@@ -234,7 +234,7 @@ class CanonicalWorkflowGatewayTests(GatewayFixture):
         )
         with (
             self.assertRaises(ValueError),
-            mock.patch("comic_sol_web.engine_gateway.comic_sol.finalize_project") as finalize,
+            mock.patch("comic_sol_web.engine_gateway.engine.finalize_project") as finalize,
         ):
             self.service.finalize(self.alice, failed.project_id, failed.revision)
         finalize.assert_not_called()
@@ -322,7 +322,7 @@ class CanonicalWorkflowGatewayTests(GatewayFixture):
     def test_partial_engine_mutation_reconciles_once(self):
         snapshot = self.reviewed_panel()
         with mock.patch(
-            "comic_sol_web.engine_gateway._compose_pages.compose_project",
+            "comic_sol_web.engine_gateway.engine.compose_project",
             side_effect=RuntimeError("interrupted"),
         ):
             with self.assertRaises(RuntimeError):

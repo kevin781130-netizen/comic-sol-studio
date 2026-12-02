@@ -1100,7 +1100,7 @@ class EngineGatewayContractTests(GatewayFixture):
         )
         raster = self.staged_raster(panel, "purple")
         with mock.patch(
-            "comic_sol_web.engine_gateway.comic_sol.promote_attempt",
+            "comic_sol_web.engine_gateway.engine.promote_attempt",
             side_effect=RuntimeError("injected promotion failure"),
         ):
             with self.assertRaisesRegex(RuntimeError, "injected promotion failure"):

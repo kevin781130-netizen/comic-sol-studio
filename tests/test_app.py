@@ -602,10 +602,10 @@ class WebApplicationTests(unittest.TestCase):
                 engine_gateway.EngineGateway,
                 app.state.projects.gateway.__class__,
             )
-            self.assertEqual(
-                "comic_sol_product.engine.comic_sol",
-                engine_gateway.comic_sol.__name__,
-            )
+            from comic_sol_product import engine_api
+
+            self.assertIs(engine_api, engine_gateway.engine)
+            self.assertEqual("comic_sol_product.engine_api", engine_gateway.engine.__name__)
 
     def test_web_declares_the_exact_canonical_root_engine_version(self):
         from comic_sol_product import __version__ as root_version
@@ -650,14 +650,13 @@ with TemporaryDirectory() as temporary:
 import PIL
 import comic_sol_web.engine_gateway as gateway
 import comic_sol_product
-from comic_sol_product.cli import _load_engine_module
-engine = _load_engine_module("comic_sol")
-assert engine.__name__ == "comic_sol_product.engine.comic_sol"
-assert gateway.comic_sol is engine
+from comic_sol_product import engine_api
+assert engine_api.__name__ == "comic_sol_product.engine_api"
+assert gateway.engine is engine_api
 assert version("comic-sol") == comic_sol_product.__version__
 assert version("comic-sol-web") == "0.1.0"
-assert "site-packages" in Path(engine.__file__).as_posix()
-print(engine.__name__)
+assert "site-packages" in Path(engine_api.__file__).as_posix()
+print(engine_api.__name__)
 """
         with tempfile.TemporaryDirectory() as temporary:
             completed = subprocess.run(
@@ -673,7 +672,7 @@ print(engine.__name__)
             f"stdout={completed.stdout!r}\nstderr={completed.stderr!r}",
         )
         self.assertEqual(
-            "comic_sol_product.engine.comic_sol",
+            "comic_sol_product.engine_api",
             completed.stdout.strip(),
         )
 

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Mapping, cast
 from uuid import UUID
 
-from comic_sol_product.cli import _load_engine_module
+from comic_sol_product import engine_api as engine
 
 from comic_sol_web.assets import (
     AssetError,
@@ -27,43 +27,24 @@ from comic_sol_web.generation.types import GenerationRequest
 from comic_sol_web.migrations import APPLICATION_MIGRATIONS, Migration
 from comic_sol_web.planning.types import PlanRequest, VisualReviewRequest, VisualReviewResult
 
-comic_sol = _load_engine_module("comic_sol")
-_character_identity = _load_engine_module("character_identity")
-_character_quality = _load_engine_module("character_quality")
-_compose_pages = _load_engine_module("compose_pages")
-_core_primitives = _load_engine_module("core_primitives")
-_export_pdf = _load_engine_module("export_pdf")
-_handoff = _load_engine_module("handoff")
-_handoff_archive = _load_engine_module("handoff_archive")
-_input_limits = _load_engine_module("input_limits")
-_letter_panels = _load_engine_module("letter_panels")
-_normalize_panels = _load_engine_module("normalize_panels")
-_page_quality = _load_engine_module("page_quality")
-_project_io = _load_engine_module("project_io")
-_raster_limits = _load_engine_module("raster_limits")
-_quality_records = _load_engine_module("quality_records")
-_repair_strategy = _load_engine_module("repair_strategy")
-_schema = _load_engine_module("schema")
-_validation = _load_engine_module("validate_project")
-
-ARCHIVE_SUFFIX = _handoff_archive.ARCHIVE_SUFFIX
-ProjectLock = _project_io.ProjectLock
-ProjectTransaction = _project_io.ProjectTransaction
-canonical_artifact_bytes = _core_primitives.canonical_artifact_bytes
-cleanup_owned_directory = _project_io.cleanup_owned_directory
-contained_project_path = _project_io.contained_project_path
-export_handoff_archive = _handoff_archive.export_handoff_archive
-guarded_export = _export_pdf.guarded_export
-import_handoff_archive = _handoff_archive.import_handoff_archive
-loads_bounded_json = _input_limits.loads_bounded_json
-read_contained_bytes = _project_io.read_contained_bytes
-read_contained_json = _project_io.read_contained_json
-read_project_manifest = _schema.read_project_manifest
-validate_character_bible = _validation.validate_character_bible
-validate_identity_pack = _character_identity.validate_identity_pack
-validate_story_plan = _validation.validate_story_plan
-validate_storyboard = _validation.validate_storyboard
-validate_project = _validation.validate_project
+ARCHIVE_SUFFIX = engine.ARCHIVE_SUFFIX
+ProjectLock = engine.ProjectLock
+ProjectTransaction = engine.ProjectTransaction
+canonical_artifact_bytes = engine.canonical_artifact_bytes
+cleanup_owned_directory = engine.cleanup_owned_directory
+contained_project_path = engine.contained_project_path
+export_handoff_archive = engine.export_handoff_archive
+guarded_export = engine.guarded_export
+import_handoff_archive = engine.import_handoff_archive
+loads_bounded_json = engine.loads_bounded_json
+read_contained_bytes = engine.read_contained_bytes
+read_contained_json = engine.read_contained_json
+read_project_manifest = engine.read_project_manifest
+validate_character_bible = engine.validate_character_bible
+validate_identity_pack = engine.validate_identity_pack
+validate_story_plan = engine.validate_story_plan
+validate_storyboard = engine.validate_storyboard
+validate_project = engine.validate_project
 
 _PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{32}\Z")
 _HANDOFF_JOB_ID = re.compile(r"[0-9a-f]{64}\Z")
@@ -413,7 +394,7 @@ class EngineGateway:
             return self.read_plan(existing)
         project_id, container, identity = self._allocate_container()
         try:
-            root = comic_sol.init_project(
+            root = engine.init_project(
                 container,
                 title,
                 source,
@@ -519,7 +500,7 @@ class EngineGateway:
             manifest = read_project_manifest(root / "project.json")
             request = read_contained_json(root, "source/request.json")
             source = read_contained_bytes(
-                root, "source/input.txt", max_bytes=_project_io.MAX_SOURCE_BYTES
+                root, "source/input.txt", max_bytes=engine.MAX_SOURCE_BYTES
             ).decode("utf-8")
             settings = manifest.get("settings")
             if not isinstance(settings, dict) or not isinstance(request, dict):
@@ -719,7 +700,7 @@ class EngineGateway:
         # A validated first Plan contains both planning and storyboard outputs.
         # Publish their terminal canonical state in the same project transaction.
         manifest["status"] = "STORYBOARDED"
-        manifest["updated_at"] = comic_sol._utc_now()
+        manifest["updated_at"] = engine.utc_now()
         return canonical_artifact_bytes(manifest)
 
     def update_plan(
@@ -780,7 +761,7 @@ class EngineGateway:
                         if read_contained_bytes(root, relative) != payloads[field]
                     ]
                     if changed_fields:
-                        comic_sol._invalidate_from_locked(root, "planning", transaction)
+                        engine.invalidate_from_locked(root, "planning", transaction)
                         for field in changed_fields:
                             transaction.stage_bytes(_PLAN_FIELDS[field], payloads[field])
                         changed = True
@@ -873,8 +854,8 @@ class EngineGateway:
     def _engine_state(root: Path) -> str:
         """Return a bounded durable token for canonical project state."""
         digest = hashlib.sha256()
-        for relative, metadata in _handoff_archive._iter_project_entries(root):
-            if _handoff_archive._is_excluded_project_path(relative):
+        for relative, metadata in engine.iter_project_entries(root):
+            if engine.is_excluded_project_path(relative):
                 continue
             if stat.S_ISREG(metadata.st_mode):
                 digest.update(relative.encode("utf-8"))
@@ -963,12 +944,12 @@ class EngineGateway:
                     raise GatewayInputError(
                         "generation requires canonical planning and storyboard stages to be rebuilt"
                     )
-                prepared = comic_sol.prepare_handoff(root)
+                prepared = engine.prepare_handoff(root)
                 if prepared.get("changed") is True:
                     engine_changed = True
                     revision += 1
                     self._ensure_revision(project_id, expected_revision, revision, root)
-                inspection = comic_sol.inspect_handoff(root)
+                inspection = engine.inspect_handoff(root)
                 requests: list[GenerationRequest] = []
                 for descriptor in cast(list[dict[str, object]], inspection["jobs"]):
                     if descriptor.get("status") != "ready":
@@ -1028,7 +1009,7 @@ class EngineGateway:
                     row = self._reconcile_row(connection, project_id, prior_state)
                     self._check_revision(cast(int, row["revision"]), expected_revision)
                     revision = cast(int, row["revision"])
-                inspection = comic_sol.inspect_handoff(root)
+                inspection = engine.inspect_handoff(root)
                 state = next(
                     (
                         item
@@ -1038,7 +1019,7 @@ class EngineGateway:
                     None,
                 )
                 if state is None:
-                    raise _handoff.HandoffResultError(
+                    raise engine.HandoffResultError(
                         ["job_id: does not name a current handoff job"]
                     )
                 attempt = state.get("next_attempt")
@@ -1046,7 +1027,7 @@ class EngineGateway:
                     attempt = max(1, cast(int, state.get("attempts_used", 0)))
                 subject_kind = state.get("subject_kind")
                 subject_id = state.get("subject_id")
-                result = comic_sol.accept_handoff_result(
+                result = engine.accept_handoff_result(
                     root,
                     job_id=job_id,
                     attempt=attempt,
@@ -1068,7 +1049,7 @@ class EngineGateway:
                         result.get("raster_path"), str
                     ):
                         raise GatewayError("accepted panel result binding is invalid")
-                    comic_sol.promote_attempt(
+                    engine.promote_attempt(
                         root,
                         subject_id,
                         Path(cast(str, result["raster_path"])),
@@ -1096,7 +1077,7 @@ class EngineGateway:
         root = self._root_from_row(initial)
         with ProjectLock(root, read_only=True), self.database.read() as connection:
             self._checked_row(connection, project_id, expected_revision)
-            inspection = comic_sol.inspect_handoff(root)
+            inspection = engine.inspect_handoff(root)
             state = next(
                 (
                     item
@@ -1129,10 +1110,10 @@ class EngineGateway:
                 or not isinstance(retry_limit, int)
             ):
                 raise GatewayError("accepted raster job binding is invalid")
-            job_sha256 = _handoff.generation_job_sha256(job)
+            job_sha256 = engine.generation_job_sha256(job)
             accepted_receipts: list[Mapping[str, object]] = []
             for attempt in range(1, retry_limit + 2):
-                attempt_id = _handoff.attempt_id(job_id=job_id, attempt=attempt)
+                attempt_id = engine.attempt_id(job_id=job_id, attempt=attempt)
                 receipt_path = f"generation/receipts/{attempt_id}.json"
                 try:
                     receipt = read_contained_json(root, receipt_path)
@@ -1140,7 +1121,7 @@ class EngineGateway:
                     continue
                 if not isinstance(receipt, Mapping):
                     raise GatewayError("accepted raster receipt is invalid")
-                issues = _handoff.validate_generation_receipt(receipt)
+                issues = engine.validate_generation_receipt(receipt)
                 if issues:
                     raise GatewayError("accepted raster receipt is invalid")
                 if receipt.get("job_id") != job_id or receipt.get("job_sha256") != job_sha256:
@@ -1158,15 +1139,15 @@ class EngineGateway:
                 payload = read_contained_bytes(
                     root,
                     canonical_path,
-                    max_bytes=_raster_limits.MAX_ENCODED_RASTER_BYTES,
+                    max_bytes=engine.MAX_ENCODED_RASTER_BYTES,
                 )
             except FileNotFoundError as error:
                 raise ProjectUnavailableError("accepted raster unavailable") from error
             if hashlib.sha256(payload).hexdigest() != digest:
                 raise GatewayError("accepted raster digest mismatch")
             try:
-                comic_sol._validate_handoff_raster(payload, job)
-            except _handoff.HandoffResultError as error:
+                engine.validate_handoff_raster(payload, job)
+            except engine.HandoffResultError as error:
                 raise GatewayError("accepted raster validation failed") from error
             return AcceptedRaster(payload=payload, media_type="image/png", sha256=digest)
 
@@ -1230,11 +1211,11 @@ class EngineGateway:
     def _storyboard_panel(root: Path, panel_id: str) -> tuple[dict, list[dict]]:
         if (
             not isinstance(panel_id, str)
-            or _core_primitives.PANEL_ID_PATTERN.fullmatch(panel_id) is None
+            or engine.PANEL_ID_PATTERN.fullmatch(panel_id) is None
         ):
             raise GatewayInputError("panel ID is invalid")
         storyboard = read_contained_json(root, "plan/storyboard.json")
-        panels = comic_sol._storyboard_panels(storyboard)
+        panels = engine.storyboard_panels(storyboard)
         panel = next((panel for panel in panels if panel.get("id") == panel_id), None)
         if panel is None:
             raise GatewayInputError("panel is absent from the current storyboard")
@@ -1244,10 +1225,10 @@ class EngineGateway:
     def _character_context(root: Path, panel_id: str) -> dict:
         return cast(
             dict,
-            _character_quality.character_consistency_context(
+            engine.character_consistency_context(
                 read_contained_json(root, "plan/character-identity-pack.json"),
                 read_contained_json(root, "plan/character-bible.json"),
-                read_contained_json(root, _character_quality.REFERENCE_PLAN_PATH),
+                read_contained_json(root, engine.REFERENCE_PLAN_PATH),
                 panel_id,
                 storyboard=read_contained_json(root, "plan/storyboard.json"),
             ),
@@ -1268,7 +1249,7 @@ class EngineGateway:
                         "height": panel["rect"]["height"],
                     },
                     "generated_sfx": [
-                        item for item in panel.get("text", []) if comic_sol.is_generated_sfx(item)
+                        item for item in panel.get("text", []) if engine.is_generated_sfx(item)
                     ],
                     "adjacent_panels": panels[max(0, position - 1) : position]
                     + panels[position + 1 : position + 2],
@@ -1276,11 +1257,11 @@ class EngineGateway:
                 }
             )
             raster = read_contained_bytes(
-                root, context["raw_path"], max_bytes=_raster_limits.MAX_ENCODED_RASTER_BYTES
+                root, context["raw_path"], max_bytes=engine.MAX_ENCODED_RASTER_BYTES
             )
             context["raw_sha256"] = hashlib.sha256(raster).hexdigest()
             return VisualReviewRequest(
-                "panel", panel_id, raster, context, _core_primitives.PANEL_CHECK_IDS
+                "panel", panel_id, raster, context, engine.PANEL_CHECK_IDS
             )
 
     @staticmethod
@@ -1297,7 +1278,7 @@ class EngineGateway:
             return value
 
         checks = cast(list[dict], thaw(review.checks))
-        categories = _quality_records.validate_quality_checks(checks, expected_ids)
+        categories = engine.validate_quality_checks(checks, expected_ids)
         if categories:
             raise GatewayInputError("visual review checks are invalid: " + ", ".join(categories))
         return checks
@@ -1323,7 +1304,7 @@ class EngineGateway:
 
     @staticmethod
     def _panels_accepted(root: Path) -> bool:
-        panels = comic_sol._storyboard_panels(read_contained_json(root, "plan/storyboard.json"))
+        panels = engine.storyboard_panels(read_contained_json(root, "plan/storyboard.json"))
         if not panels:
             return False
         for panel in panels:
@@ -1334,17 +1315,17 @@ class EngineGateway:
             if record.get("decision") not in {
                 "accept",
                 "accept-warning",
-            } or comic_sol._accepted_panel_problem(root, record):
+            } or engine.accepted_panel_problem(root, record):
                 return False
         return True
 
     @staticmethod
     def _validate_review_warnings(warnings: list[str]) -> None:
         for warning in warnings:
-            _input_limits.validate_narrative(
+            engine.validate_narrative(
                 warning,
-                message=_input_limits.WARNING_LIMIT_MESSAGE,
-                max_chars=_input_limits.MAX_WARNING_CHARS,
+                message=engine.WARNING_LIMIT_MESSAGE,
+                max_chars=engine.MAX_WARNING_CHARS,
             )
 
     @staticmethod
@@ -1359,11 +1340,11 @@ class EngineGateway:
     ) -> ProjectSnapshot:
         with self._review_project(project_id, expected_revision, mutation=True) as root:
             panel, _ = self._storyboard_panel(root, panel_id)
-            checks = self._review_checks(review, _core_primitives.PANEL_CHECK_IDS)
+            checks = self._review_checks(review, engine.PANEL_CHECK_IDS)
             identity = checks[0]
             context = self._character_context(root, panel_id)
             if context["characters"]:
-                checks[0] = _character_quality.build_character_identity_check(
+                checks[0] = engine.build_character_identity_check(
                     context,
                     [dict(item) for item in review.character_assessments],
                     method=identity["method"],
@@ -1371,7 +1352,7 @@ class EngineGateway:
                 )
             elif review.character_assessments:
                 raise GatewayInputError("character-free panel cannot contain trait assessments")
-            if _character_quality.validate_character_identity_check(checks[0]):
+            if engine.validate_character_identity_check(checks[0]):
                 raise GatewayInputError("character review is invalid")
             failures = [
                 check
@@ -1397,18 +1378,18 @@ class EngineGateway:
                 "review": {
                     "method": identity["method"],
                     "reviewer": identity["reviewer"],
-                    "reviewed_at": comic_sol._utc_now(),
+                    "reviewed_at": engine.utc_now(),
                 },
                 "unresolved_warnings": warnings,
             }
             # Validate provider-authored material before normalization can publish files.
             for check in checks:
-                if _repair_strategy.validate_defect_regions(check):
+                if engine.validate_defect_regions(check):
                     raise GatewayInputError("visual review defect regions are invalid")
             dimensions = (panel["rect"]["width"], panel["rect"]["height"])
             try:
                 bindings = self._panel_bindings(root, panel_id)
-                current = not _validation.validate_panel_provenance(
+                current = not engine.validate_panel_provenance(
                     root, {"subject_id": panel_id, "bindings": bindings}
                 )
                 current = (
@@ -1418,9 +1399,9 @@ class EngineGateway:
                 current = False
             prepared = None
             if not current:
-                prepared = _normalize_panels._prepare(
+                prepared = engine.prepare_normalization(
                     root,
-                    _normalize_panels.NormalizationSpec(
+                    engine.NormalizationSpec(
                         panel_id, f"panels/raw/{panel_id}.png", dimensions, "exact"
                     ),
                 )
@@ -1441,10 +1422,10 @@ class EngineGateway:
                 }
             else:
                 record["bindings"] = self._panel_bindings(root, panel_id)
-            issues = list(_validation.validate_panel_record(record))
+            issues = list(engine.validate_panel_record(record))
             if prepared is None:
-                issues += list(_validation.validate_panel_provenance(root, record))
-            if issues or _character_quality.validate_character_quality_provenance(root, record):
+                issues += list(engine.validate_panel_provenance(root, record))
+            if issues or engine.validate_character_quality_provenance(root, record):
                 raise GatewayInputError("panel review provenance is invalid")
             with ProjectTransaction(root, "web-panel-review") as transaction:
                 if prepared is not None:
@@ -1457,19 +1438,19 @@ class EngineGateway:
                 )
                 self._record_review_warnings(root, warnings, transaction)
             if failures:
-                _repair_strategy.plan_and_write_repair_plan(root, localized_edit_supported=False)
-                comic_sol.invalidate_from(root, "generation")
+                engine.plan_and_write_repair_plan(root, localized_edit_supported=False)
+                engine.invalidate_from(root, "generation")
             elif self._panels_accepted(root):
                 status = read_project_manifest(root / "project.json")["status"]
-                if status == "STORYBOARDED" and comic_sol._references_ready(root):
-                    comic_sol.transition(root, "REFERENCES_READY")
+                if status == "STORYBOARDED" and engine.references_ready(root):
+                    engine.transition(root, "REFERENCES_READY")
                     status = "REFERENCES_READY"
                 if status == "REFERENCES_READY":
-                    comic_sol.transition(root, "PANELS_READY")
+                    engine.transition(root, "PANELS_READY")
                     status = "PANELS_READY"
                 if status == "PANELS_READY":
-                    comic_sol.transition(root, "QA_READY")
-                comic_sol.record_stage(root, "generation")
+                    engine.transition(root, "QA_READY")
+                engine.record_stage(root, "generation")
             return self._review_snapshot(project_id, expected_revision, root)
 
     def prepare_pages(self, project_id: str, expected_revision: int) -> ProjectSnapshot:
@@ -1481,19 +1462,19 @@ class EngineGateway:
                 raise GatewayInputError("project is not ready for deterministic page preparation")
             stale = {
                 action.stage
-                for action in comic_sol.build_resume_plan(root)
+                for action in engine.build_resume_plan(root)
                 if action.artifact == "stage" and action.action in {"regenerate", "rerun"}
             }
             if "lettering" in stale:
-                _letter_panels.letter_project(root)
-                comic_sol.record_stage(root, "lettering")
+                engine.letter_project(root)
+                engine.record_stage(root, "lettering")
             if status == "QA_READY":
-                comic_sol.transition(root, "LETTERED")
+                engine.transition(root, "LETTERED")
             if "composition" in stale:
-                _compose_pages.compose_project(root)
-                comic_sol.record_stage(root, "composition")
+                engine.compose_project(root)
+                engine.record_stage(root, "composition")
             if status != "COMPOSED":
-                comic_sol.transition(root, "COMPOSED")
+                engine.transition(root, "COMPOSED")
             return self._review_snapshot(project_id, expected_revision, root)
 
     @staticmethod
@@ -1528,7 +1509,7 @@ class EngineGateway:
             page = self._require_composed_page(root, page_number)
             subject = f"page-{page_number:03d}"
             raster = read_contained_bytes(
-                root, f"pages/{subject}.png", max_bytes=_raster_limits.MAX_ENCODED_RASTER_BYTES
+                root, f"pages/{subject}.png", max_bytes=engine.MAX_ENCODED_RASTER_BYTES
             )
             context = {
                 "project_id": project_id,
@@ -1540,7 +1521,7 @@ class EngineGateway:
                 },
             }
             return VisualReviewRequest(
-                "page", subject, raster, context, _page_quality.SUBJECTIVE_PAGE_CHECK_IDS
+                "page", subject, raster, context, engine.SUBJECTIVE_PAGE_CHECK_IDS
             )
 
     def publish_page_review(
@@ -1548,7 +1529,7 @@ class EngineGateway:
     ) -> ProjectSnapshot:
         with self._review_project(project_id, expected_revision, mutation=True) as root:
             self._require_composed_page(root, page_number)
-            checks = self._review_checks(review, _page_quality.SUBJECTIVE_PAGE_CHECK_IDS)
+            checks = self._review_checks(review, engine.SUBJECTIVE_PAGE_CHECK_IDS)
             if review.character_assessments:
                 raise GatewayInputError("page review cannot contain panel character assessments")
             self._validate_review_warnings(
@@ -1558,12 +1539,12 @@ class EngineGateway:
                     if check["result"] == "warning" or check["severity"] == "warning"
                 ]
             )
-            _page_quality.publish_page_quality_record(
+            engine.publish_page_quality_record(
                 root,
                 page_number,
                 checks,
                 reviewer=checks[0]["reviewer"],
-                reviewed_at=comic_sol._utc_now(),
+                reviewed_at=engine.utc_now(),
             )
             record = read_contained_json(root, f"qa/pages/page-{page_number:03d}.json")
             with ProjectTransaction(root, "web-page-review-warnings") as transaction:
@@ -1576,13 +1557,13 @@ class EngineGateway:
             if not self._panels_accepted(root):
                 raise GatewayInputError("finalization requires current accepted panel QA")
             for page_number in range(1, manifest["settings"]["page_count"] + 1):
-                issues = _page_quality.validate_page_quality(root, page_number)
+                issues = engine.validate_page_quality(root, page_number)
                 if issues:
                     raise GatewayInputError("finalization requires current accepted page QA")
                 record = read_contained_json(root, f"qa/pages/page-{page_number:03d}.json")
                 if record.get("decision") not in {"accept", "accept-warning"}:
                     raise GatewayInputError("finalization requires current accepted page QA")
-            comic_sol.finalize_project(root)
+            engine.finalize_project(root)
             pdf = contained_project_path(
                 root, f"exports/{manifest['project_id']}.pdf", must_exist=True
             )

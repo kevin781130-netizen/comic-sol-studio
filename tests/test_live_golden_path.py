@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import traceback
 import unittest
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,7 +25,7 @@ from comic_sol_web.generation.types import GenerationResult, JobState, ProviderA
 from comic_sol_web.planning.service import PlanningService
 from comic_sol_web.planning.types import PlanResult, VisualReviewResult
 from comic_sol_web.projects import ProjectService
-from comic_sol_web.workflow import WorkflowService
+from comic_sol_web.workflow import WorkflowService, WorkflowSnapshot
 from tests.engine_fixtures import valid_page_reviewer_checks
 from tests.fixtures.wp16_fixture import FakeAuth, bounded_png
 from tests.test_projects import first_plan_payload
@@ -98,6 +99,21 @@ class FakeCredentials:
         yield "offline-fixture-credential"
 
 
+class DiagnosticWorkflowService(WorkflowService):
+    """Retain the traceback that the request-driven pump intentionally suppresses."""
+
+    last_advance_error: str | None = None
+
+    async def advance_once(
+        self, worker_id: str, *, lease_seconds: int | None = None
+    ) -> WorkflowSnapshot | None:
+        try:
+            return await super().advance_once(worker_id, lease_seconds=lease_seconds)
+        except Exception:
+            self.last_advance_error = traceback.format_exc()
+            raise
+
+
 class LiveGoldenPathTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -139,7 +155,9 @@ class LiveGoldenPathTests(unittest.TestCase):
         app.state.generation = generation
         app.state.generation_credentials = credentials
         app.state.approvals = ProviderSwitchApprovals(gateway.database)
-        app.state.workflow = WorkflowService(gateway.database, projects, planning, generation)
+        app.state.workflow = DiagnosticWorkflowService(
+            gateway.database, projects, planning, generation
+        )
         app.state.auth = FakeAuth(self.principal)
         app.dependency_overrides[require_principal] = lambda: self.principal
         self.app = app
@@ -206,6 +224,11 @@ class LiveGoldenPathTests(unittest.TestCase):
                 if value["phase"] == target or value["state"] == target:
                     return value
                 self.assertEqual("running", value["state"], value)
+            diagnostic = self.app.state.workflow.last_advance_error
+            if diagnostic is not None:
+                self.fail(
+                    f"did not reach {target}: {value}\nWorkflow advance exception:\n{diagnostic}"
+                )
         self.fail(f"did not reach {target}: {value}")
 
     def first_accepted_raster_url(self, completed):

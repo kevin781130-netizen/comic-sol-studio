@@ -10,13 +10,14 @@ not contain the engine. It installs the engine as the `comic-sol` wheel. The can
 project gateway calls it through the declared public integration surface,
 `comic_sol_product.engine_api`.
 
-The compatibility boundary is not yet complete: archive upload/export and generation
-validation still use selected internal engine helpers through the engine's private
-loader. In production code, those imports are confined to three Web runtime adapters
-and remain tied to the exact `ENGINE_COMMIT` pin; they are not covered by the public API
-contract. The test suite also uses a few engine-internal modules for fixture construction
-and low-level contract tests; those test-only dependencies are not shipped in the Web
-wheel. Removing the production coupling is a release-blocking compatibility task.
+The three production Web runtime adapters for archive upload/export, HTTP raster
+handling, and generation validation now consume the declared `engine_api` surface; they
+no longer load private Engine modules through `comic_sol_product.cli`. The exact
+`ENGINE_COMMIT` pin remains unchanged until the corresponding public API extension is
+accepted upstream. The test suite still uses a few engine-internal modules for fixture
+construction and low-level contract tests; those test-only dependencies are not shipped
+in the Web wheel. The public API transition remains release-blocked until the pinned
+Engine commit contains the new exports and the isolated wheel test suite passes.
 
 ## Engine pin
 

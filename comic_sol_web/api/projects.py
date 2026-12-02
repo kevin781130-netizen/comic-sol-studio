@@ -89,10 +89,9 @@ def _resolve_service(source: Any, request: Request) -> ProjectService:
 
 
 async def _stage_archive(upload: UploadFile, destination: Path) -> None:
-    from comic_sol_product.cli import _load_engine_module
+    from comic_sol_product import engine_api
 
-    archive_module = _load_engine_module("handoff_archive")
-    max_bytes = archive_module.MAX_TOTAL_COMPRESSED_BYTES
+    max_bytes = engine_api.MAX_TOTAL_COMPRESSED_BYTES
     total = 0
     with destination.open("xb") as output:
         while True:
@@ -161,9 +160,9 @@ def create_projects_router(service_source: Any) -> APIRouter:
         _require_csrf(request, principal)
         _private_response(response)
         idempotency_key, _expected_revision = _write_headers(request, creation=True)
-        from comic_sol_product.cli import _load_engine_module
+        from comic_sol_product import engine_api
 
-        archive_suffix = _load_engine_module("handoff_archive").ARCHIVE_SUFFIX
+        archive_suffix = engine_api.ARCHIVE_SUFFIX
         filename = archive.filename or ""
         if not filename.endswith(archive_suffix):
             raise HTTPException(status_code=400, detail="unsupported project archive format")
@@ -232,13 +231,11 @@ def create_projects_router(service_source: Any) -> APIRouter:
             output = outputs.get(export_format)
             if not isinstance(output, Path):
                 raise ValueError("project export result is invalid")
-            from comic_sol_product.cli import _load_engine_module
+            from comic_sol_product import engine_api
 
-            project_io = _load_engine_module("project_io")
-            archive = _load_engine_module("handoff_archive")
-            payload = project_io.read_bytes_nofollow(
+            payload = engine_api.read_bytes_nofollow(
                 output,
-                max_bytes=archive.MAX_TOTAL_COMPRESSED_BYTES,
+                max_bytes=engine_api.MAX_TOTAL_COMPRESSED_BYTES,
             )
             if len(export_key_order) == export_key_order.maxlen:
                 used_export_keys.discard(export_key_order.popleft())

@@ -74,6 +74,7 @@ class WebLockProvenanceTests(unittest.TestCase):
             for requirement in build_requirements
             if (pin := pinned_requirement(requirement)) is not None
         }
+        self.assertIsNotNone(backend_pins.get("setuptools"))
         self.assertEqual(
             backend_pins.get("setuptools"),
             body_pins(REQUIREMENTS / "web.in").get("setuptools"),

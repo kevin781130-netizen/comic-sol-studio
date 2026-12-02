@@ -21,6 +21,7 @@ STUDIO_ENGINE_API_NAMES = frozenset(
         "MAX_SOURCE_BYTES",
         "MAX_WARNING_CHARS",
         "NormalizationSpec",
+        "PreparedNormalization",
         "PANEL_CHECK_IDS",
         "PANEL_ID_PATTERN",
         "ProjectLock",
@@ -88,6 +89,9 @@ class StudioEngineAPIBindingTests(unittest.TestCase):
     def test_gateway_consumes_the_public_engine_api(self):
         self.assertIs(engine_gateway.engine, engine_api)
         self.assertTrue(STUDIO_ENGINE_API_NAMES <= set(engine_api.__all__))
+        for name in STUDIO_ENGINE_API_NAMES:
+            with self.subTest(engine_api_name=name):
+                self.assertIsNotNone(getattr(engine_api, name))
         source = inspect.getsource(engine_gateway)
         self.assertNotIn("comic_sol_product.cli", source)
         self.assertNotIn("_load_engine_module", source)

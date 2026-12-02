@@ -119,9 +119,7 @@ class StudioEngineAPIBindingTests(unittest.TestCase):
     def test_normalization_uses_the_public_preflight_contract(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            Image.new("RGB", (8, 6), color=(32, 64, 96)).save(
-                project / "source.png", format="PNG"
-            )
+            Image.new("RGB", (8, 6), color=(32, 64, 96)).save(project / "source.png", format="PNG")
             spec = engine_api.NormalizationSpec("p01-01", "source.png", (8, 6), "exact")
 
             prepared = engine_api.prepare_normalization(project, spec)

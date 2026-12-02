@@ -1019,9 +1019,7 @@ class EngineGateway:
                     None,
                 )
                 if state is None:
-                    raise engine.HandoffResultError(
-                        ["job_id: does not name a current handoff job"]
-                    )
+                    raise engine.HandoffResultError(["job_id: does not name a current handoff job"])
                 attempt = state.get("next_attempt")
                 if isinstance(attempt, bool) or not isinstance(attempt, int):
                     attempt = max(1, cast(int, state.get("attempts_used", 0)))
@@ -1209,10 +1207,7 @@ class EngineGateway:
 
     @staticmethod
     def _storyboard_panel(root: Path, panel_id: str) -> tuple[dict, list[dict]]:
-        if (
-            not isinstance(panel_id, str)
-            or engine.PANEL_ID_PATTERN.fullmatch(panel_id) is None
-        ):
+        if not isinstance(panel_id, str) or engine.PANEL_ID_PATTERN.fullmatch(panel_id) is None:
             raise GatewayInputError("panel ID is invalid")
         storyboard = read_contained_json(root, "plan/storyboard.json")
         panels = engine.storyboard_panels(storyboard)
@@ -1260,9 +1255,7 @@ class EngineGateway:
                 root, context["raw_path"], max_bytes=engine.MAX_ENCODED_RASTER_BYTES
             )
             context["raw_sha256"] = hashlib.sha256(raster).hexdigest()
-            return VisualReviewRequest(
-                "panel", panel_id, raster, context, engine.PANEL_CHECK_IDS
-            )
+            return VisualReviewRequest("panel", panel_id, raster, context, engine.PANEL_CHECK_IDS)
 
     @staticmethod
     def _review_checks(review: VisualReviewResult, expected_ids: tuple[str, ...]) -> list[dict]:

@@ -55,8 +55,8 @@ in-memory project so create/read/revise can be demonstrated without claiming a
 deployed generation backend. Private Plan content is not persisted in browser
 storage and disappears on refresh.
 
-## Local MCP remains exactly 17 tools
+## Local MCP remains exactly 18 tools
 
 The local MCP surface (the `comic-sol` MCP server registered in
-comicsol's `scripts/mcp_server.py`) remains exactly 17 `comic_*` tools and is independent
+comicsol's `scripts/mcp_server.py`) remains exactly 18 `comic_*` tools and is independent
 of the browser WebMCP surface.

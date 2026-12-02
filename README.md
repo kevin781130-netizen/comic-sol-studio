@@ -12,9 +12,11 @@ project gateway calls it through the declared public integration surface,
 
 The compatibility boundary is not yet complete: archive upload/export and generation
 validation still use selected internal engine helpers through the engine's private
-loader. Those imports are confined to Web runtime adapters and remain tied to the exact
-`ENGINE_COMMIT` pin; they are not covered by the public API contract. Removing that
-coupling is a release-blocking compatibility task.
+loader. In production code, those imports are confined to three Web runtime adapters
+and remain tied to the exact `ENGINE_COMMIT` pin; they are not covered by the public API
+contract. The test suite also uses a few engine-internal modules for fixture construction
+and low-level contract tests; those test-only dependencies are not shipped in the Web
+wheel. Removing the production coupling is a release-blocking compatibility task.
 
 ## Engine pin
 

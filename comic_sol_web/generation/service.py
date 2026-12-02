@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import AsyncContextManager, Protocol, cast
 
-from comic_sol_product.cli import _load_engine_module
+from comic_sol_product import engine_api
 
 from comic_sol_web.assets import AssetError, AssetStore, _png_dimensions_and_decode_size
 from comic_sol_web.auth import SessionPrincipal
@@ -56,10 +56,10 @@ from comic_sol_web.generation.types import (
 )
 from comic_sol_web.migrations import GENERATION_MIGRATIONS, apply_migrations
 
-_handoff = _load_engine_module("handoff")
-_input_limits = _load_engine_module("input_limits")
-_project_io = _load_engine_module("project_io")
-_raster_limits = _load_engine_module("raster_limits")
+_handoff = engine_api
+_input_limits = engine_api
+_project_io = engine_api
+_raster_limits = engine_api
 
 GenerationUnavailableError = QueueUnavailableError
 GenerationConflictError = QueueConflictError

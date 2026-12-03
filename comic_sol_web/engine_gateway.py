@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, cast
+from typing import Mapping, Protocol, cast
 from uuid import UUID
 
 from comic_sol_product.cli import _load_engine_module
@@ -111,6 +111,14 @@ PROJECT_MIGRATIONS = (
 )
 
 
+class _PlanTransaction(Protocol):
+    def stage_bytes(self, relative: str, payload: bytes) -> None: ...
+
+    def append_bytes(
+        self, relative: str, payload: bytes, *, repair_torn_jsonl: bool = False
+    ) -> None: ...
+
+
 class GatewayError(ValueError):
     """A Web project request failed at the application/engine boundary."""
 
@@ -196,6 +204,7 @@ class EngineGateway:
         for row in rows:
             root = self._root_from_row(row)
             with ProjectLock(root):
+                ProjectTransaction.recover(root)
                 prior_state = self._engine_state(root)
                 with self.database.transaction() as connection:
                     self._reconcile_row(connection, cast(str, row["project_id"]), prior_state)
@@ -725,7 +734,7 @@ class EngineGateway:
     @staticmethod
     def _stage_initial_plan_cache(
         root: Path,
-        transaction: ProjectTransaction,
+        transaction: _PlanTransaction,
         payloads: Mapping[str, bytes],
         manifest_payload: bytes,
     ) -> None:
@@ -743,12 +752,12 @@ class EngineGateway:
             for item in characters
             if isinstance(item, dict) and isinstance(item.get("id"), str)
         ]
+        staged = {relative: payloads[field] for field, relative in _PLAN_FIELDS.items()}
         for stage, inputs, files in (
             ("planning", planning_inputs, planning_files),
             ("storyboard", [json.loads(payloads["storyPlan"]), identities], []),
         ):
             outputs = comic_sol._stage_output_files(root, stage, manifest)
-            staged = {relative: payloads[field] for field, relative in _PLAN_FIELDS.items()}
             stages[stage] = {
                 "key": comic_sol.stage_cache_key(
                     stage, inputs, files, manifest["stage_versions"][stage]
@@ -779,6 +788,7 @@ class EngineGateway:
         revision = expected_revision
         changed = False
         with ProjectLock(root):
+            ProjectTransaction.recover(root)
             with ProjectTransaction(root, "studio-plan-update") as transaction:
                 prior_state = self._engine_state(root)
                 with self.database.transaction() as connection:

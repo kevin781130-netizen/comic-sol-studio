@@ -577,6 +577,77 @@ class EngineGatewayContractTests(GatewayFixture):
         self.assertEqual(before, tree_snapshot(snapshot.root))
         self.assertEqual(snapshot.revision, self.gateway.read_plan(snapshot.project_id).revision)
 
+    def test_first_plan_publish_failure_rolls_back(self) -> None:
+        snapshot = self.create()
+        before = tree_snapshot(snapshot.root)
+        from comic_sol_web.engine_gateway import ProjectTransaction
+
+        original_append = ProjectTransaction._apply_append
+
+        def fail_after_append(transaction, entry):
+            original_append(transaction, entry)
+            raise RuntimeError("injected publish failure")
+
+        with mock.patch.object(ProjectTransaction, "_apply_append", new=fail_after_append):
+            with self.assertRaisesRegex(RuntimeError, "injected publish failure"):
+                self.gateway.update_plan(
+                    snapshot.project_id, snapshot.revision, first_plan_payload()
+                )
+        self.assertEqual(before, tree_snapshot(snapshot.root))
+        self.assertEqual(snapshot.revision, self.gateway.read_plan(snapshot.project_id).revision)
+
+    def test_first_plan_interrupted_publish_recovers_before_revision(self) -> None:
+        from comic_sol_web.engine_gateway import ProjectTransaction
+
+        for restart in (True, False):
+            with self.subTest(restart=restart):
+                snapshot = self.create()
+                before = tree_snapshot(snapshot.root)
+                candidate = first_plan_payload()
+
+                def interrupted_commit(transaction):
+                    # Simulate a process dying after publishing the manifest and event
+                    # log, but before publishing the cache or committed journal phase.
+                    transaction._phase = "publishing"
+                    transaction._write_journal()
+                    for entry in transaction._journal:
+                        if entry["path"] == "logs/stage-cache.json":
+                            raise RuntimeError("simulated interrupted publication")
+                        if entry.get("operation") == "append":
+                            transaction._apply_append(entry)
+                        else:
+                            staged = transaction.project_dir / entry["staged"]
+                            destination = transaction.project_dir / entry["path"]
+                            staged.replace(destination)
+                    raise AssertionError("stage cache was not staged")
+
+                with mock.patch.object(ProjectTransaction, "commit", new=interrupted_commit):
+                    with self.assertRaisesRegex(RuntimeError, "simulated interrupted publication"):
+                        self.gateway.update_plan(
+                            snapshot.project_id, snapshot.revision, candidate
+                        )
+
+                self.assertNotEqual(before, tree_snapshot(snapshot.root))
+                if restart:
+                    gateway = EngineGateway.open(self.data_root)
+                    self.assertEqual(
+                        snapshot.revision, gateway.snapshot(snapshot.project_id).revision
+                    )
+                    self.assertEqual(before, tree_snapshot(snapshot.root))
+                else:
+                    gateway = self.gateway
+                updated = gateway.update_plan(
+                    snapshot.project_id, snapshot.revision, candidate
+                )
+                self.assertEqual(snapshot.revision + 1, updated.revision)
+                actions = {
+                    action.stage: action.action
+                    for action in comic_sol.build_resume_plan(snapshot.root)
+                    if action.artifact == "stage"
+                }
+                self.assertEqual("reuse", actions["planning"])
+                self.assertEqual("reuse", actions["storyboard"])
+
     def test_plan_read_serializes_complete_snapshot_with_updates(self) -> None:
         snapshot = self.import_prepared()
         candidate = plan_payload(snapshot.root)

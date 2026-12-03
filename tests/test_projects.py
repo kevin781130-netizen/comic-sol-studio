@@ -551,6 +551,31 @@ class EngineGatewayContractTests(GatewayFixture):
             set(manifest["artifacts"]),
         )
         self.assertEqual([], validate_project(snapshot.root, "storyboard"))
+        actions = {
+            action.stage: action.action
+            for action in comic_sol.build_resume_plan(snapshot.root)
+            if action.artifact == "stage"
+        }
+        self.assertEqual("reuse", actions["planning"])
+        self.assertEqual("reuse", actions["storyboard"])
+        before = tree_snapshot(snapshot.root)
+        reopened = EngineGateway.open(self.data_root)
+        self.assertEqual(updated.revision, reopened.read_plan(snapshot.project_id).revision)
+        self.assertEqual(before, tree_snapshot(snapshot.root))
+
+    def test_first_plan_cache_staging_failure_rolls_back(self) -> None:
+        snapshot = self.create()
+        before = tree_snapshot(snapshot.root)
+        with mock.patch(
+            "comic_sol_web.engine_gateway.ProjectTransaction.append_bytes",
+            side_effect=RuntimeError("injected stage event failure"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "injected stage event failure"):
+                self.gateway.update_plan(
+                    snapshot.project_id, snapshot.revision, first_plan_payload()
+                )
+        self.assertEqual(before, tree_snapshot(snapshot.root))
+        self.assertEqual(snapshot.revision, self.gateway.read_plan(snapshot.project_id).revision)
 
     def test_plan_read_serializes_complete_snapshot_with_updates(self) -> None:
         snapshot = self.import_prepared()

@@ -722,6 +722,51 @@ class EngineGateway:
         manifest["updated_at"] = comic_sol._utc_now()
         return canonical_artifact_bytes(manifest)
 
+    @staticmethod
+    def _stage_initial_plan_cache(
+        root: Path,
+        transaction: ProjectTransaction,
+        payloads: Mapping[str, bytes],
+        manifest_payload: bytes,
+    ) -> None:
+        """Record validated staged bytes using the pinned engine's cache contract."""
+        manifest = json.loads(manifest_payload)
+        cache, _ = comic_sol._load_stage_cache(root / comic_sol.STAGE_CACHE_PATH)
+        stages = cache["stages"]
+        planning_inputs, planning_files = comic_sol._resume_stage_material(
+            root, "planning", manifest
+        )
+        characters = json.loads(payloads["characterBible"]).get("characters", [])
+        # Match the pinned engine's storyboard material without reading unpublished files.
+        identities = [
+            {"id": item["id"]}
+            for item in characters
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        ]
+        for stage, inputs, files in (
+            ("planning", planning_inputs, planning_files),
+            ("storyboard", [json.loads(payloads["storyPlan"]), identities], []),
+        ):
+            outputs = comic_sol._stage_output_files(root, stage, manifest)
+            staged = {relative: payloads[field] for field, relative in _PLAN_FIELDS.items()}
+            stages[stage] = {
+                "key": comic_sol.stage_cache_key(
+                    stage, inputs, files, manifest["stage_versions"][stage]
+                ),
+                "artifacts": {
+                    path.relative_to(root).as_posix(): hashlib.sha256(
+                        staged[path.relative_to(root).as_posix()]
+                    ).hexdigest()
+                    for path in outputs
+                },
+            }
+            transaction.append_bytes(
+                "logs/events.jsonl",
+                comic_sol.canonical_event_record("stage.recorded", {"action": stage}),
+                repair_torn_jsonl=True,
+            )
+        transaction.stage_bytes(str(comic_sol.STAGE_CACHE_PATH), canonical_artifact_bytes(cache))
+
     def update_plan(
         self,
         project_id: str,
@@ -764,14 +809,9 @@ class EngineGateway:
                         character_bible, storyboard
                     ).items():
                         transaction.stage_bytes(relative, payload)
-                    transaction.stage_bytes(
-                        "project.json",
-                        self._initial_plan_manifest(
-                            root,
-                            payloads,
-                            panel_ids,
-                        ),
-                    )
+                    manifest_payload = self._initial_plan_manifest(root, payloads, panel_ids)
+                    transaction.stage_bytes("project.json", manifest_payload)
+                    self._stage_initial_plan_cache(root, transaction, payloads, manifest_payload)
                     changed = True
                 else:
                     changed_fields = [

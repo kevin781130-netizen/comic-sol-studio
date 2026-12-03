@@ -8,11 +8,12 @@ import re
 import secrets
 import sqlite3
 import stat
+import tempfile
 from contextlib import contextmanager
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, cast
+from typing import Mapping, Protocol, cast
 from uuid import UUID
 
 from comic_sol_product import engine_api as engine
@@ -90,6 +91,14 @@ PROJECT_MIGRATIONS = (
     PROJECT_MIGRATION,
     PROJECT_IDEMPOTENCY_MIGRATION,
 )
+
+
+class _PlanTransaction(Protocol):
+    def stage_bytes(self, relative: str, payload: bytes) -> None: ...
+
+    def append_bytes(
+        self, relative: str, payload: bytes, *, repair_torn_jsonl: bool = False
+    ) -> None: ...
 
 
 class GatewayError(ValueError):
@@ -177,6 +186,7 @@ class EngineGateway:
         for row in rows:
             root = self._root_from_row(row)
             with ProjectLock(root):
+                ProjectTransaction.recover(root)
                 prior_state = self._engine_state(root)
                 with self.database.transaction() as connection:
                     self._reconcile_row(connection, cast(str, row["project_id"]), prior_state)
@@ -703,6 +713,45 @@ class EngineGateway:
         manifest["updated_at"] = engine.utc_now()
         return canonical_artifact_bytes(manifest)
 
+    def _stage_initial_plan_cache(
+        self,
+        root: Path,
+        transaction: _PlanTransaction,
+        payloads: Mapping[str, bytes],
+        manifest_payload: bytes,
+    ) -> None:
+        """Prepare stage records using only the pinned public Engine API."""
+        cache_path = "logs/stage-cache.json"
+        event_path = "logs/events.jsonl"
+        # The Engine records committed files, not staged transaction bytes. Give
+        # it an isolated copy of the validated candidate, never the live project.
+        with tempfile.TemporaryDirectory(dir=self.staging_root, prefix="plan-cache-") as temporary:
+            candidate = Path(temporary) / root.name
+            candidate.mkdir()
+            for relative in ("source/request.json", "source/input.txt"):
+                destination = candidate / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(read_contained_bytes(root, relative))
+            for field, relative in _PLAN_FIELDS.items():
+                destination = candidate / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(payloads[field])
+            (candidate / "project.json").write_bytes(manifest_payload)
+            if contained_project_path(root, cache_path).is_file():
+                destination = candidate / cache_path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(read_contained_bytes(root, cache_path))
+            engine.record_stage(candidate, "planning")
+            engine.record_stage(candidate, "storyboard")
+            # Only the native cache and newly generated events are published,
+            # alongside the plan and manifest in the original transaction.
+            transaction.append_bytes(
+                event_path,
+                read_contained_bytes(candidate, event_path),
+                repair_torn_jsonl=True,
+            )
+            transaction.stage_bytes(cache_path, read_contained_bytes(candidate, cache_path))
+
     def update_plan(
         self,
         project_id: str,
@@ -715,6 +764,7 @@ class EngineGateway:
         revision = expected_revision
         changed = False
         with ProjectLock(root):
+            ProjectTransaction.recover(root)
             with ProjectTransaction(root, "studio-plan-update") as transaction:
                 prior_state = self._engine_state(root)
                 with self.database.transaction() as connection:
@@ -745,14 +795,9 @@ class EngineGateway:
                         character_bible, storyboard
                     ).items():
                         transaction.stage_bytes(relative, payload)
-                    transaction.stage_bytes(
-                        "project.json",
-                        self._initial_plan_manifest(
-                            root,
-                            payloads,
-                            panel_ids,
-                        ),
-                    )
+                    manifest_payload = self._initial_plan_manifest(root, payloads, panel_ids)
+                    transaction.stage_bytes("project.json", manifest_payload)
+                    self._stage_initial_plan_cache(root, transaction, payloads, manifest_payload)
                     changed = True
                 else:
                     changed_fields = [
